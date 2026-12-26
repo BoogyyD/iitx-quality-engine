@@ -1,6 +1,6 @@
 # IITX Quality Engine (Open Source Edition)
 
-**Development preview v0.1.0** — a small, offline test-evidence gate for software projects, including AI-assisted development.
+**Development preview v0.2.0** — a small, offline test-evidence gate for software projects, including AI-assisted development.
 
 An agent's report that a task is complete is not a test result. This tool evaluates actual test summaries, requires an expected minimum test count, treats skipped or incomplete evidence as incomplete, and produces structured JSON that can be inspected later.
 
@@ -11,9 +11,24 @@ An agent's report that a task is complete is not a test result. This tool evalua
 - Three explicit verdicts: PASS (0), FAIL (1), INCOMPLETE (2).
 - Detects missing, inconsistent, repeated summaries, unexpected minimum counts and non-passing tests.
 - Compares baseline and candidate report counts. No raw test log or file path is included in reports.
-- Does not execute project code, install software, upload data, or call the network.
+- QUICK runs explicitly configured trusted local suites with per-suite timeouts, an output cap, and a combined JSON report. `check` and `compare` only read existing evidence.
+- The engine does not install software, upload data, or itself call the network. Test programs run as the current user and can use local resources or the network; use only trusted, reviewed tests and configurations.
 
-## Quick start
+## Automatic QUICK
+
+From the cloned engine directory, with Python 3.11+ and Node.js available:
+
+```sh
+python -m quality_engine quick
+```
+
+This uses the checked-in [`quality-engine.json`](quality-engine.json) and writes an atomic `results/quick.json` beside the config. Every declared suite is required; one failure returns FAIL (1), any other incomplete suite returns INCOMPLETE (2), and only all required suites passing returns PASS (0). UTF-8 output is capped at 8 MiB per suite. Raw logs, command arguments, process environment and absolute paths are not copied into reports; choose non-sensitive suite IDs. There are no automatic installs or shell command strings.
+
+To check a different project, create its own versioned `quality-engine.json` using the example, customize suite IDs, test paths and meaningful minimum test counts, and from the engine directory run `python -m quality_engine quick --config /path/to/project/quality-engine.json`. The config's directory is the project root; each optional `cwd` must resolve to an existing directory inside that root. `--output` overrides the report location. `argv` is an explicit array: start with `["{python}", "-m", "unittest"]` for Python (the current interpreter) or `["node", "--test", "--test-reporter=tap"]` for Node. Each `timeout_seconds` is an integer 1–600 and each `minimum_tests` is a positive integer; IDs are unique ASCII letters, numbers, dots, underscores or hyphens, and at most 32 suites are accepted. Invalid config launches no suites. A missing executable, timeout, invalid UTF-8, excessive output, or incomplete summary cannot pass; missing prerequisites are not installed.
+
+**Trust boundary:** QUICK executes your local tests under your permissions; it is not isolated execution and does not guarantee network or filesystem confinement. On POSIX, timeouts terminate the process group on a best-effort basis; on Windows, only the direct process is guaranteed to be targeted. Tests must not leave persistent child processes. Configurations from untrusted sources should never be run. This preview supports Python unittest and Node TAP only, and the engine must be importable; other ecosystems and package distribution remain proposed work. Each combined QUICK report is distinct from a single-suite check report and is not accepted by `compare` yet.
+
+## Manual evidence checks
 
 Python 3.11+ is recommended; the release candidate is tested with Python 3.12. Clone or download the project and run commands from its root directory. No install step is needed.
 
@@ -23,7 +38,7 @@ Python 3.11+ is recommended; the release candidate is tested with Python 3.12. C
 mkdir -p results
 python3 -m unittest discover -s tests > results/tests.log 2>&1
 rc=$?
-python3 -m quality_engine check --format unittest --log results/tests.log --exit-code "$rc" --minimum-tests 28 --output results/baseline.json
+python3 -m quality_engine check --format unittest --log results/tests.log --exit-code "$rc" --minimum-tests 44 --output results/baseline.json
 ```
 
 ### Windows PowerShell
@@ -32,7 +47,7 @@ python3 -m quality_engine check --format unittest --log results/tests.log --exit
 New-Item -ItemType Directory -Force results | Out-Null
 python -m unittest discover -s tests *> results/tests.log
 $rc = $LASTEXITCODE
-python -m quality_engine check --format unittest --log results/tests.log --exit-code $rc --minimum-tests 28 --output results/baseline.json
+python -m quality_engine check --format unittest --log results/tests.log --exit-code $rc --minimum-tests 44 --output results/baseline.json
 ```
 
 PowerShell 7 or UTF-8 test logs are required (Windows PowerShell 5 may produce UTF-16 logs when redirecting).

@@ -5,7 +5,7 @@ Status: proposed direction for the public edition. The first release is intentio
 | Priority | Feature | Acceptance criteria |
 |---|---|---|
 | P0 v0.1 | Test Evidence Gate | Parse unittest and Node TAP; classify PASS/FAIL/INCOMPLETE; validate count consistency, minimum tests and exit status; output JSON. |
-| P1 | Reproducible QUICK profiles | A versioned config describes trusted local test commands, timeouts, required suites and minimums; missing commands or suites cannot silently pass. No automatic installs. |
+| P1 v0.2 candidate | Reproducible QUICK profiles | Implemented for unittest and Node TAP: explicit versioned config, required suites, per-suite timeout and minimum count, combined evidence. Future: installation convenience and more adapters. No automatic installs. |
 | P1 | Test Identity and Regression Guard | Collect stable test identifiers from supported structured formats; detect removed or skipped mandatory tests even when totals are unchanged. Compare project revisions only when both inputs are verified. |
 | P1 | Evidence Packs | Export machine-readable summaries, revision metadata and sanitized diagnostics. Add checksums and a small offline HTML dashboard. Never bundle raw credentials or environments by default. |
 | P2 | STRESS / performance budgets | Deterministic fixtures with fixed seeds, repeatable workload, per-run wall time and percentiles, CPU/memory where supported. Separate synthetic measurements from live observations; flag noisy samples rather than claiming unsupported speedups. |

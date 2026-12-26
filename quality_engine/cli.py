@@ -1,4 +1,4 @@
-"""Inspect test summaries without executing project code or publishing raw logs."""
+"""Inspect test evidence or run trusted configured suites without publishing raw logs."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -147,12 +147,25 @@ def main(argv=None):
     p.add_argument("--output",required=True)
     c=sub.add_parser("compare",help="compare baseline and candidate JSON reports")
     c.add_argument("--baseline",required=True);c.add_argument("--candidate",required=True);c.add_argument("--output",required=True)
+    q=sub.add_parser("quick",help="run a trusted local QUICK configuration")
+    q.add_argument("--config",default="quality-engine.json")
+    q.add_argument("--output",help="report path; defaults to results/quick.json beside config")
     args=parser.parse_args(argv)
     try:
         if args.command=="check":
             report=check_summary(read_bounded(args.log),args.format,args.exit_code,args.minimum_tests)
-        else:
+        elif args.command=="compare":
             report=compare(json.loads(read_bounded(args.baseline)),json.loads(read_bounded(args.candidate)))
+        else:
+            from .quick import quick_report
+            config=Path(args.config).resolve()
+            output=Path(args.output).resolve() if args.output else config.parent/"results"/"quick.json"
+            if output.resolve()==config:
+                raise ValueError("report cannot overwrite config")
+            report=quick_report(config)
+            args.output=output
+            for suite in report["suites"]:
+                print(f"{suite['id']}: {suite['status']} ({suite['reason']})")
         write_report(args.output,report)
         print(f"{report['status']}: {report['reason']}")
         return EXIT_CODES[report["status"]]
