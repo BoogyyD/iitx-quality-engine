@@ -135,6 +135,43 @@ def compare(before, after):
                 limitation="Counts alone cannot establish test identity or absence of other regressions.")
 
 
+def run_quick(config_path, output_path):
+    """Report invalid configs fail-closed; never follow a report-file symlink."""
+    from .quick import quick_report
+
+    try:
+        # Keep a lexical fallback so an unresolvable config file can still
+        # produce an INCOMPLETE report in its accessible containing directory.
+        raw_config = Path(config_path).absolute()
+        try:
+            config = raw_config.resolve()
+        except (OSError, RuntimeError):
+            config = raw_config
+        raw_output = (Path(output_path).absolute() if output_path is not None
+                      else config.parent / "results" / "quick.json")
+        if raw_output.is_symlink():
+            raise ValueError("report file must not be a symlink")
+        output = raw_output.resolve()
+        if output_path is None and not output.is_relative_to(config.parent.resolve()):
+            raise ValueError("default report must stay beside config")
+        if output == config or raw_output == raw_config:
+            raise ValueError("report cannot overwrite config")
+        if output.exists() and not output.is_file():
+            raise ValueError("report path must be a regular file")
+        report = quick_report(config)
+        write_report(output, report)
+    except (OSError, ValueError, TypeError, RuntimeError):
+        # Do not echo paths or exception text. An inaccessible or unsafe report
+        # destination must never imply that previous evidence has been refreshed.
+        print("INCOMPLETE: report_not_written (report path unavailable or unsafe; previous report not refreshed)",
+              file=sys.stderr)
+        return 2
+    for suite in report["suites"]:
+        print(f"{suite['id']}: {suite['status']} ({suite['reason']})")
+    print(f"{report['status']}: {report['reason']}")
+    return EXIT_CODES[report["status"]]
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version",action="version",version=__version__)
@@ -157,15 +194,7 @@ def main(argv=None):
         elif args.command=="compare":
             report=compare(json.loads(read_bounded(args.baseline)),json.loads(read_bounded(args.candidate)))
         else:
-            from .quick import quick_report
-            config=Path(args.config).resolve()
-            output=Path(args.output).resolve() if args.output else config.parent/"results"/"quick.json"
-            if output.resolve()==config:
-                raise ValueError("report cannot overwrite config")
-            report=quick_report(config)
-            args.output=output
-            for suite in report["suites"]:
-                print(f"{suite['id']}: {suite['status']} ({suite['reason']})")
+            return run_quick(args.config, args.output)
         write_report(args.output,report)
         print(f"{report['status']}: {report['reason']}")
         return EXIT_CODES[report["status"]]

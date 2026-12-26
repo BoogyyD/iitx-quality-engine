@@ -139,6 +139,94 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.run_cli("--output",str(self.config)).returncode,2)
         self.assertEqual(self.config.read_text(),before)
 
+    def _symlink(self, path, target, directory=False):
+        try:
+            path.symlink_to(target, target_is_directory=directory)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+
+    def _make_passing_report(self):
+        self._write_test("import unittest\nclass A(unittest.TestCase):\n def test_ok(self): pass\n")
+        self.write([suite()])
+        self.assertEqual(self.run_cli().returncode, 0)
+        report = self.root/"results"/"quick.json"
+        self.assertEqual(json.loads(report.read_text())["status"],"PASS")
+        return report
+
+    def _assert_clean_incomplete(self, proc):
+        self.assertEqual(proc.returncode, 2)
+        output = proc.stdout.decode() + proc.stderr.decode()
+        self.assertIn("INCOMPLETE", output)
+        self.assertNotIn("Traceback", output)
+        self.assertNotIn(str(self.root), output)
+
+    def test_cwd_symlink_loop_replaces_stale_pass_report(self):
+        report = self._make_passing_report()
+        self._symlink(self.root/"loop", "loop", directory=True)
+        self.write([suite(cwd="loop")])
+        self._assert_clean_incomplete(self.run_cli())
+        result = json.loads(report.read_text())
+        self.assertEqual(result["status"],"INCOMPLETE")
+        self.assertEqual(result["suites"],[])
+
+    def test_config_symlink_loop_replaces_stale_pass_report(self):
+        report = self._make_passing_report()
+        self.config.unlink()
+        self._symlink(self.config, self.config.name)
+        self._assert_clean_incomplete(self.run_cli())
+        self.assertEqual(json.loads(report.read_text())["status"],"INCOMPLETE")
+
+    def test_output_symlink_loop_is_not_written(self):
+        self.write([suite()])
+        output = self.root/"report.json"
+        self._symlink(output, output.name)
+        proc = self.run_cli("--output", str(output))
+        self._assert_clean_incomplete(proc)
+        self.assertIn(b"report_not_written", proc.stderr)
+        self.assertTrue(output.is_symlink())
+
+    def test_report_file_symlink_does_not_replace_target(self):
+        self.write([suite()])
+        target = self.root/"keep.txt"
+        target.write_text("unchanged", encoding="utf-8")
+        output = self.root/"report.json"
+        self._symlink(output, target.name)
+        proc = self.run_cli("--output", str(output))
+        self._assert_clean_incomplete(proc)
+        self.assertIn(b"report_not_written", proc.stderr)
+        self.assertTrue(output.is_symlink())
+        self.assertEqual(target.read_text(), "unchanged")
+
+    def test_default_report_directory_symlink_outside_project_is_rejected(self):
+        self.write([suite()])
+        with tempfile.TemporaryDirectory() as external:
+            external_path = Path(external)
+            target = external_path/"quick.json"
+            target.write_text("unchanged", encoding="utf-8")
+            self._symlink(self.root/"results", external_path, directory=True)
+            proc = self.run_cli()
+            self._assert_clean_incomplete(proc)
+            self.assertIn(b"report_not_written", proc.stderr)
+            self.assertEqual(target.read_text(), "unchanged")
+
+    def test_output_existing_directory_is_not_deleted(self):
+        self.write([suite()])
+        output = self.root/"report.json"
+        output.mkdir()
+        (output/"keep.txt").write_text("unchanged",encoding="utf-8")
+        proc=self.run_cli("--output",str(output))
+        self._assert_clean_incomplete(proc)
+        self.assertIn(b"report_not_written", proc.stderr)
+        self.assertEqual((output/"keep.txt").read_text(),"unchanged")
+
+    def test_output_parent_symlink_loop_explicit_report_not_written(self):
+        self.write([suite()])
+        self._symlink(self.root/"loop","loop",directory=True)
+        proc=self.run_cli("--output",str(self.root/"loop"/"quick.json"))
+        self._assert_clean_incomplete(proc)
+        self.assertIn(b"report_not_written",proc.stderr)
+        self.assertTrue((self.root/"loop").is_symlink())
+
 
 if __name__=="__main__":
     unittest.main()

@@ -32,7 +32,10 @@ def _keys(value, required, optional=()):
 
 def load_config(path):
     """Validate all suites before running any commands; resolve relative cwd inside project."""
-    root = path.parent.resolve()
+    path = path.resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("config must be a regular file")
+    root = path.parent
     data = json.loads(read_bounded(path), object_pairs_hook=_unique_pairs)
     _keys(data, ("schema_version", "suites"))
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
@@ -73,7 +76,10 @@ def load_config(path):
             raise ValueError("invalid timeout_seconds")
         if not isinstance(cwd, str) or Path(cwd).is_absolute():
             raise ValueError("cwd must be a relative path")
-        workdir = (root/cwd).resolve()
+        try:
+            workdir = (root/cwd).resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise ValueError("cwd must resolve inside project") from None
         if not workdir.is_relative_to(root) or not workdir.is_dir():
             raise ValueError("cwd must be an existing directory inside project")
         resolved.append(dict(id=name, format=kind, argv=argv, minimum=minimum,
@@ -186,7 +192,7 @@ def quick_report(config):
                   limitation="Trusted test execution only; not a sandbox or proof of coverage.")
     try:
         suites = load_config(config)
-    except (ValueError, TypeError, OSError, UnicodeError, RecursionError):
+    except (ValueError, TypeError, OSError, UnicodeError, RuntimeError):
         return report
     report["suites"] = [_run(suite) for suite in suites]
     verdicts = {suite["status"] for suite in report["suites"]}
