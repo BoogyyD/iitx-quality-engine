@@ -12,7 +12,7 @@
         "-s",
         "tests"
       ],
-      "minimum_tests": 51,
+      "minimum_tests": 54,
       "timeout_seconds": 60
     },
     {

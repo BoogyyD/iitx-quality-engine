@@ -21,3 +21,10 @@ Validation performed on Linux, Python 3.12.16 and Node.js 24.24.0, 2026-12-26.
 
 - After fixing invalid config/cwd path resolution, 51/51 Python tests and 2/2 Node example tests passed via the actual QUICK entry point on Linux.
 - Seven added CLI regressions cover self-referential config and cwd symlinks after a prior PASS, output-file symlink loops, protection of linked targets, default output-directory escape, existing directories, and explicit output-parent loops. Safe stale reports become INCOMPLETE; unsafe destinations are not written and return exit code 2 with a sanitized report_not_written diagnostic. Platforms without symlink privileges skip symlink-specific tests, which cannot make QUICK report PASS.
+
+### Interrupted QUICK follow-up (2026-12-30)
+
+- On Linux, reproduced stale PASS on the previous candidate: run three suites successfully, then run again with the second suite blocking; send SIGINT after its marker appears. Old output stayed byte-identical PASS, process returned signal -2 with KeyboardInterrupt.
+- The corrected candidate returns exit 2 with a fresh INCOMPLETE (run_interrupted) combined report containing the first completed suite only. No third-suite marker, delayed second-suite marker, or traceback was observed. This is a bounded Linux SIGINT scenario, not a general process-tree or Windows guarantee.
+- Three portable mock-based regression tests check interruption during config validation, no subsequent suite launch with retained completed evidence, and preservation of known failure. Actual QUICK passed 54/54 Python and 2/2 Node tests on Linux.
+- Forced termination, a second interruption during report writing, and Windows/macOS signal handling were not independently tested. No merge or release.

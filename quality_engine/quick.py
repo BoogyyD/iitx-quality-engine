@@ -191,10 +191,21 @@ def quick_report(config):
                   status="INCOMPLETE", reason="invalid_or_unavailable_config", suites=[],
                   limitation="Trusted test execution only; not a sandbox or proof of coverage.")
     try:
-        suites = load_config(config)
-    except (ValueError, TypeError, OSError, UnicodeError, RuntimeError):
+        try:
+            suites = load_config(config)
+        except (ValueError, TypeError, OSError, UnicodeError, RuntimeError):
+            return report
+        for suite in suites:
+            report["suites"].append(_run(suite))
+    except KeyboardInterrupt:
+        # Keep completed evidence and stop before launching another suite.
+        # An interrupted run cannot leave the previous successful report
+        # looking like the current result.
+        if any(suite["status"] == "FAIL" for suite in report["suites"]):
+            report.update(status="FAIL", reason="run_interrupted_after_failure")
+        else:
+            report.update(reason="run_interrupted")
         return report
-    report["suites"] = [_run(suite) for suite in suites]
     verdicts = {suite["status"] for suite in report["suites"]}
     if "FAIL" in verdicts:
         report.update(status="FAIL", reason="suite_failed")

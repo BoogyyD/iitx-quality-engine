@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from quality_engine.quick import load_config, quick_report
+from quality_engine.cli import run_quick
 
 
 def suite(name="unit", **overrides):
@@ -122,6 +123,37 @@ class QuickTests(unittest.TestCase):
         self.write([suite("a"),suite("b")])
         with patch("quality_engine.quick._run",side_effect=[{"status":"INCOMPLETE"},{"status":"FAIL"}]):
             self.assertEqual(quick_report(self.config)["status"],"FAIL")
+
+    def test_interrupted_config_replaces_stale_report(self):
+        output = self._make_passing_report()
+        with patch("quality_engine.quick.load_config", side_effect=KeyboardInterrupt):
+            self.assertEqual(run_quick(self.config, None), 2)
+        report = json.loads(output.read_text())
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertEqual(report["reason"], "run_interrupted")
+        self.assertEqual(report["suites"], [])
+
+    def test_interrupted_quick_retains_completed_suite_and_stops(self):
+        output = self._make_passing_report()
+        self.write([suite("first"), suite("second"), suite("third")])
+        completed = {"id": "first", "status": "PASS", "reason": "complete_passing_summary"}
+        with patch("quality_engine.quick._run", side_effect=[completed, KeyboardInterrupt]) as run:
+            self.assertEqual(run_quick(self.config, None), 2)
+        self.assertEqual(run.call_count, 2)
+        report = json.loads(output.read_text())
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertEqual(report["reason"], "run_interrupted")
+        self.assertEqual(report["suites"], [completed])
+
+    def test_interruption_does_not_hide_completed_failure(self):
+        self.write([suite("first"), suite("second"), suite("third")])
+        completed = {"id": "first", "status": "FAIL", "reason": "nonzero_test_exit"}
+        with patch("quality_engine.quick._run", side_effect=[completed, KeyboardInterrupt]) as run:
+            report = quick_report(self.config)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["reason"], "run_interrupted_after_failure")
+        self.assertEqual(report["suites"], [completed])
 
     def test_malformed_config_replaces_stale_report(self):
         output=self.root/"results"/"quick.json"
