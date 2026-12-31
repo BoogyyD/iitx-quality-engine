@@ -1,4 +1,4 @@
-"""Inspect test summaries without executing project code or publishing raw logs."""
+"""Inspect test evidence or run trusted configured suites without publishing raw logs."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -135,6 +135,43 @@ def compare(before, after):
                 limitation="Counts alone cannot establish test identity or absence of other regressions.")
 
 
+def run_quick(config_path, output_path):
+    """Report invalid configs fail-closed; never follow a report-file symlink."""
+    from .quick import quick_report
+
+    try:
+        # Keep a lexical fallback so an unresolvable config file can still
+        # produce an INCOMPLETE report in its accessible containing directory.
+        raw_config = Path(config_path).absolute()
+        try:
+            config = raw_config.resolve()
+        except (OSError, RuntimeError):
+            config = raw_config
+        raw_output = (Path(output_path).absolute() if output_path is not None
+                      else config.parent / "results" / "quick.json")
+        if raw_output.is_symlink():
+            raise ValueError("report file must not be a symlink")
+        output = raw_output.resolve()
+        if output_path is None and not output.is_relative_to(config.parent.resolve()):
+            raise ValueError("default report must stay beside config")
+        if output == config or raw_output == raw_config:
+            raise ValueError("report cannot overwrite config")
+        if output.exists() and not output.is_file():
+            raise ValueError("report path must be a regular file")
+        report = quick_report(config)
+        write_report(output, report)
+    except (OSError, ValueError, TypeError, RuntimeError):
+        # Do not echo paths or exception text. An inaccessible or unsafe report
+        # destination must never imply that previous evidence has been refreshed.
+        print("INCOMPLETE: report_not_written (report path unavailable or unsafe; previous report not refreshed)",
+              file=sys.stderr)
+        return 2
+    for suite in report["suites"]:
+        print(f"{suite['id']}: {suite['status']} ({suite['reason']})")
+    print(f"{report['status']}: {report['reason']}")
+    return EXIT_CODES[report["status"]]
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version",action="version",version=__version__)
@@ -147,12 +184,17 @@ def main(argv=None):
     p.add_argument("--output",required=True)
     c=sub.add_parser("compare",help="compare baseline and candidate JSON reports")
     c.add_argument("--baseline",required=True);c.add_argument("--candidate",required=True);c.add_argument("--output",required=True)
+    q=sub.add_parser("quick",help="run a trusted local QUICK configuration")
+    q.add_argument("--config",default="quality-engine.json")
+    q.add_argument("--output",help="report path; defaults to results/quick.json beside config")
     args=parser.parse_args(argv)
     try:
         if args.command=="check":
             report=check_summary(read_bounded(args.log),args.format,args.exit_code,args.minimum_tests)
-        else:
+        elif args.command=="compare":
             report=compare(json.loads(read_bounded(args.baseline)),json.loads(read_bounded(args.candidate)))
+        else:
+            return run_quick(args.config, args.output)
         write_report(args.output,report)
         print(f"{report['status']}: {report['reason']}")
         return EXIT_CODES[report["status"]]
