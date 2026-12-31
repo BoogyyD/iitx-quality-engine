@@ -77,6 +77,36 @@ class QuickTests(unittest.TestCase):
             report=quick_report(self.config)
         self.assertEqual(report["suites"][0]["reason"],"executable_not_found")
 
+    def test_invalid_unicode_argv_replaces_stale_pass_without_launch(self):
+        output = self._make_passing_report()
+        marker = self.root / "launched"
+        self._write_test("import pathlib, unittest\nclass A(unittest.TestCase):\n"
+                         " def test_ok(self): pathlib.Path('launched').touch()\n")
+        self.write([suite("first"), suite("bad", argv=["{python}", "-m", "unittest", chr(0xd800)])])
+        self._assert_clean_incomplete(self.run_cli())
+        result = json.loads(output.read_text())
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertEqual(result["reason"], "invalid_or_unavailable_config")
+        self.assertEqual(result["suites"], [])
+        self.assertFalse(marker.exists())
+
+    def test_invalid_unicode_cwd_rejected_before_launch(self):
+        self.write([suite("first"), suite("bad", cwd=chr(0xd800))])
+        with patch("quality_engine.quick.subprocess.Popen") as popen:
+            result = quick_report(self.config)
+        popen.assert_not_called()
+        self.assertEqual(result["reason"], "invalid_or_unavailable_config")
+
+    def test_os_argument_encoding_error_is_structured(self):
+        self.write([suite("first"), suite("second")])
+        error = UnicodeEncodeError("ascii", "é", 0, 1, "unsupported")
+        # Exercise the actual launch-error handling separately from config validation.
+        with patch("quality_engine.quick.subprocess.Popen", side_effect=error):
+            result = quick_report(self.config)
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertEqual([x["reason"] for x in result["suites"]],
+                         ["argument_encoding_error", "argument_encoding_error"])
+
     def test_invalid_utf8_capture(self):
         self._write_test("import os, unittest\nclass A(unittest.TestCase):\n def test_ok(self): os.write(1,b'\\xff')\n")
         self.write([suite()])

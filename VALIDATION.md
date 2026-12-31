@@ -28,3 +28,9 @@ Validation performed on Linux, Python 3.12.16 and Node.js 24.24.0, 2026-12-26.
 - The corrected candidate returns exit 2 with a fresh INCOMPLETE (run_interrupted) combined report containing the first completed suite only. No third-suite marker, delayed second-suite marker, or traceback was observed. This is a bounded Linux SIGINT scenario, not a general process-tree or Windows guarantee.
 - Three portable mock-based regression tests check interruption during config validation, no subsequent suite launch with retained completed evidence, and preservation of known failure. Actual QUICK passed 54/54 Python and 2/2 Node tests on Linux.
 - Forced termination, a second interruption during report writing, and Windows/macOS signal handling were not independently tested. No merge or release.
+
+### Unicode configuration follow-up (2026-12-31)
+
+- Reproduced on the previous Linux candidate: after a passing QUICK run, a JSON config with a lone surrogate in a later suite's argument produced exit 2 and a misleading report_not_written message while leaving the earlier PASS report byte-identical.
+- The new validation rejects malformed Unicode in argv and cwd before any suite runs. A safe destination is refreshed with INCOMPLETE (invalid_or_unavailable_config); the first suite's launch marker remains absent. Valid Unicode remains supported. OS argument encoding errors after validation now produce a structured INCOMPLETE per-suite result.
+- Three regression tests: real stale report replacement with no suite launch, bad cwd rejection before launch, and a mocked OS encoding error. Actual QUICK passed 57/57 Python and 2/2 Node tests on Linux. Windows/macOS remain unverified. No merge or release.

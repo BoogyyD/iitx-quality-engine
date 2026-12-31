@@ -62,6 +62,10 @@ def load_config(path):
             raise ValueError("argv must be a nonempty string array")
         if any(not isinstance(arg, str) or not arg or "\x00" in arg or len(arg) > 4096 for arg in argv):
             raise ValueError("invalid argv item")
+        # JSON escapes can decode into lone surrogate code points. Reject them
+        # before running any suite: such strings are not portable Unicode argv.
+        for arg in argv:
+            arg.encode("utf-8")
         # No shell strings or arbitrary command wrappers. v1 supports only the two
         # framework entry points; the tests and their dependencies are still trusted code.
         if kind == "unittest":
@@ -76,6 +80,7 @@ def load_config(path):
             raise ValueError("invalid timeout_seconds")
         if not isinstance(cwd, str) or Path(cwd).is_absolute():
             raise ValueError("cwd must be a relative path")
+        cwd.encode("utf-8")
         try:
             workdir = (root/cwd).resolve(strict=True)
         except (OSError, RuntimeError):
@@ -122,6 +127,9 @@ def _run(suite):
                                 start_new_session=sys.platform!="win32")
     except FileNotFoundError:
         return done("INCOMPLETE", "executable_not_found")
+    except UnicodeError:
+        # Even valid Unicode arguments may be unsupported by the OS encoding.
+        return done("INCOMPLETE", "argument_encoding_error")
     except OSError:
         return done("INCOMPLETE", "launch_error")
 
